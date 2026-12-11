@@ -1,6 +1,8 @@
 use axum::{Router, http::StatusCode, routing::get};
 
-pub fn health_routes() -> Router {
+use crate::state::AppState;
+
+pub fn health_routes() -> Router<AppState> {
     Router::new().route("/health", get(health_check))
 }
 
