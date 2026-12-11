@@ -1,8 +1,7 @@
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
-use serde::{Deserialize, Serialize};
+use job_database::Job;
+use serde::Deserialize;
 use serde_json::Value;
-use std::time::{SystemTime, UNIX_EPOCH};
-use uuid::Uuid;
 
 use crate::state::AppState;
 
@@ -12,16 +11,7 @@ pub struct CreateJobRequest {
     payload: Value,
 }
 
-#[derive(Debug, Serialize, Clone)]
-pub struct Job {
-    id: Uuid,
-    task_type: String,
-    payload: Value,
-    status: String,
-    created_at: u64,
-}
-
-#[derive(Debug, Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct ApiError {
     error: String,
 }
@@ -36,7 +26,7 @@ async fn create_job(
 ) -> Result<(StatusCode, Json<Job>), (StatusCode, Json<ApiError>)> {
     let task_type = request.task_type.trim();
 
-    if task_type.is_empty() || task_type.len() > 100 {
+    if task_type.is_empty() || task_type.chars().count() > 100 {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(ApiError {
@@ -54,25 +44,28 @@ async fn create_job(
         ));
     }
 
-    let created_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    let job = state
+        .database
+        .create_job(task_type, request.payload)
+        .await
+        .map_err(|error| {
+            tracing::error!(
+                error = %error,
+                "Failed to persist job"
+            );
 
-    let job = Job {
-        id: Uuid::new_v4(),
-        task_type: task_type.to_string(),
-        payload: request.payload,
-        status: "queued".to_string(),
-        created_at,
-    };
-
-    state.jobs.write().await.insert(job.id, job.clone());
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError {
+                    error: "failed to create job".to_string(),
+                }),
+            )
+        })?;
 
     tracing::info!(
         job_id = %job.id,
         task_type = %job.task_type,
-        "Job created"
+        "Job created and persisted"
     );
 
     Ok((StatusCode::CREATED, Json(job)))

@@ -1,19 +1,12 @@
-use std::{collections::HashMap, sync::Arc};
-
-use tokio::sync::RwLock;
-use uuid::Uuid;
-
-use crate::routes::jobs::Job;
+use job_database::Database;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub jobs: Arc<RwLock<HashMap<Uuid, Job>>>,
+    pub database: Database,
 }
 
 impl AppState {
-    pub fn new() -> Self {
-        Self {
-            jobs: Arc::new(RwLock::new(HashMap::new())),
-        }
+    pub fn new(database: Database) -> Self {
+        Self { database }
     }
 }

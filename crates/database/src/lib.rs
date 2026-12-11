@@ -1,14 +1,47 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use uuid::Uuid;
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Job {
+    pub id: Uuid,
+    pub task_type: String,
+    pub payload: Value,
+    pub status: String,
+    pub created_at: i64,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Clone)]
+pub struct Database {
+    pool: PgPool,
+}
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+impl Database {
+    pub async fn connect(database_url: &str) -> Result<Self, sqlx::Error> {
+        let pool = PgPoolOptions::new()
+            .max_connections(10)
+            .connect(database_url)
+            .await?;
+
+        Ok(Self { pool })
+    }
+
+    pub async fn migrate(&self) -> Result<(), sqlx::migrate::MigrateError> {
+        sqlx::migrate!("./migrations").run(&self.pool).await
+    }
+
+    pub async fn create_job(&self, task_type: &str, payload: Value) -> Result<Job, sqlx::Error> {
+        sqlx::query_as::<_, Job>(
+            r#"
+            INSERT INTO jobs (task_type, payload)
+            VALUES ($1, $2)
+            RETURNING id, task_type, payload, status, created_at
+            "#,
+        )
+        .bind(task_type)
+        .bind(payload)
+        .fetch_one(&self.pool)
+        .await
     }
 }
