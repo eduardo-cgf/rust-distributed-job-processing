@@ -57,4 +57,27 @@ impl Database {
         .fetch_optional(&self.pool)
         .await
     }
+
+    pub async fn list_jobs(
+        &self,
+        limit: i64,
+        offset: i64,
+        status: Option<&str>,
+    ) -> Result<Vec<Job>, sqlx::Error> {
+        sqlx::query_as::<_, Job>(
+            r#"
+        SELECT id, task_type, payload, status, created_at
+        FROM jobs
+        WHERE ($1::VARCHAR IS NULL OR status = $1)
+        ORDER BY created_at DESC, id DESC
+        LIMIT $2
+        OFFSET $3
+        "#,
+        )
+        .bind(status)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+    }
 }
