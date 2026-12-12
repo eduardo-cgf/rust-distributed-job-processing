@@ -1,7 +1,13 @@
-use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{get, post},
+};
 use job_database::Job;
 use serde::Deserialize;
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::state::AppState;
 
@@ -17,7 +23,9 @@ struct ApiError {
 }
 
 pub fn job_routes() -> Router<AppState> {
-    Router::new().route("/jobs", post(create_job))
+    Router::new()
+        .route("/jobs", post(create_job))
+        .route("/jobs/{id}", get(get_job))
 }
 
 async fn create_job(
@@ -69,4 +77,53 @@ async fn create_job(
     );
 
     Ok((StatusCode::CREATED, Json(job)))
+}
+
+async fn get_job(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Job>), (StatusCode, Json<ApiError>)> {
+    let job_id = Uuid::parse_str(&id).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(ApiError {
+                error: "invalid job ID".to_string(),
+            }),
+        )
+    })?;
+
+    let job = state
+        .database
+        .get_job_by_id(job_id)
+        .await
+        .map_err(|error| {
+            tracing::error!(
+                error = %error,
+                job_id = %job_id,
+                "Failed to retrieve job"
+            );
+
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError {
+                    error: "failed to retrieve job".to_string(),
+                }),
+            )
+        })?;
+
+    let Some(job) = job else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(ApiError {
+                error: "job not found".to_string(),
+            }),
+        ));
+    };
+
+    tracing::info!(
+        job_id = %job.id,
+        "Job retrieved"
+    );
+
+    Ok((StatusCode::OK, Json(job)))
 }

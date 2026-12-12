@@ -44,4 +44,17 @@ impl Database {
         .fetch_one(&self.pool)
         .await
     }
+
+    pub async fn get_job_by_id(&self, id: Uuid) -> Result<Option<Job>, sqlx::Error> {
+        sqlx::query_as::<_, Job>(
+            r#"
+        SELECT id, task_type, payload, status, created_at
+        FROM jobs
+        WHERE id = $1
+        "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+    }
 }
